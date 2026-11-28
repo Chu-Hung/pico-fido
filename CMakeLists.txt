@@ -63,6 +63,17 @@ configure_bool_option(
     "OTP Application: \t\t disabled"
 )
 
+option(ENABLE_FP_GATE "Enable/disable the ZW111 fingerprint gate for user presence" ON)
+if(ENABLE_EMULATION)
+    set(ENABLE_FP_GATE OFF)
+endif()
+configure_bool_option(
+    ENABLE_FP_GATE
+    ENABLE_FP_GATE
+    "Fingerprint gate: \t\t enabled"
+    "Fingerprint gate: \t\t disabled"
+)
+
 if(FORBID_DISABLE_AUV)
     add_compile_definitions(FORBID_DISABLE_AUV=1)
 endif()
@@ -121,6 +132,15 @@ list(APPEND SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/src/fido/management.c
     ${CMAKE_CURRENT_LIST_DIR}/src/fido/defs.c
 )
+
+if(ENABLE_FP_GATE)
+    list(APPEND SOURCES
+        ${CMAKE_CURRENT_LIST_DIR}/src/fido/fp_gate.c
+        ${CMAKE_CURRENT_LIST_DIR}/src/fp/zw111.c
+        ${CMAKE_CURRENT_LIST_DIR}/src/fp/fp_hal_esp.c
+        ${CMAKE_CURRENT_LIST_DIR}/src/fp/fp_hal_pico.c
+    )
+endif()
 
 if(ENABLE_OATH_APP)
     list(APPEND SOURCES

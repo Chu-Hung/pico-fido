@@ -45,6 +45,9 @@
 #include "crypto_utils.h"
 #include "otp.h"
 #include "event.h"
+#if defined(ENABLE_FP_GATE)
+#include "fp_gate.h"
+#endif
 
 extern char *rp_id;
 extern size_t rp_id_len;
@@ -565,6 +568,10 @@ int wait_button_pressed_timeout(uint32_t timeout_seconds) {
         }
         event_send(OP_USER_PRESENCE, RC_NONE, fields, fields_len);
     }
+#if defined(ENABLE_FP_GATE)
+    /* Fingerprint gate: user presence only from a ZW111 match, never auto-granted (button timeout 0). */
+    return fp_gate_wait(timeout_seconds);
+#endif
     uint32_t val = EV_PRESS_BUTTON_WITH_TIMEOUT(timeout_seconds);
 #if defined(PICO_PLATFORM) || defined(ESP_PLATFORM)
     queue_try_add(&card_to_usb_q, &val);
