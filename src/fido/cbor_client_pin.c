@@ -16,6 +16,9 @@
  */
 
 #include "picokeys.h"
+#if defined(ENABLE_FP_UV)
+#include "fp_uv.h"
+#endif
 #include "mbedtls/ecp.h"
 #include "mbedtls/ecdh.h"
 #include "mbedtls/sha256.h"
@@ -104,6 +107,11 @@ static bool pin_power_cycle_locked(void) {
 static int beginUsingPinUvAuthToken(bool userIsPresent) {
     paut.user_present = userIsPresent;
     paut.user_verified = true;
+    if (userIsPresent) {
+        /* start the userPresent window, otherwise pin_uv_auth_token_tick() clears the flag right away and a
+         * token obtained with built-in UV would ask for a second touch */
+        user_present_time_limit = board_millis();
+    }
     initial_usage_time_limit = board_millis();
     usage_timer = board_millis();
     paut.in_use = true;
@@ -337,6 +345,12 @@ void pin_uv_auth_token_tick(void) {
 }
 
 static int check_keydev_encrypted(const uint8_t pin_token[32]) {
+#if defined(ENABLE_FP_UV)
+    /* DD-28: keydev is not wrapped with a PIN-derived key, so fingerprint UV works right after power-up. */
+    (void)pin_token;
+    keydev_unlocked = true;
+    return PICOKEYS_OK;
+#endif
     if (file_get_data(ef_keydev) && *file_get_data(ef_keydev) == 0x01) {
         uint8_t tmp_keydev[61];
         tmp_keydev[0] = 0x03; // Change format to encrypted
@@ -770,6 +784,60 @@ int cbor_client_pin(const uint8_t *data, size_t len) {
         needs_power_cycle = false;
         goto err; // No return
     }
+#if defined(ENABLE_FP_UV)
+    else if (subcommand == 0x6) { //getPinUvAuthTokenUsingUvWithPermissions (built-in fingerprint UV)
+        if (kax.present == false || kay.present == false || alg == 0) {
+            CBOR_ERROR(CTAP2_ERR_MISSING_PARAMETER);
+        }
+        if (permissions == 0) {
+            CBOR_ERROR(CTAP1_ERR_INVALID_PARAMETER);
+        }
+        if ((permissions & CTAP_PERMISSION_BE) || (permissions & CTAP_PERMISSION_PCMR)) { // Not supported yet
+            CBOR_ERROR(CTAP2_ERR_UNAUTHORIZED_PERMISSION);
+        }
+        if (!uv_builtin_available()) {
+            CBOR_ERROR(CTAP2_ERR_NOT_ALLOWED);
+        }
+        if (uv_retries_get() == 0) {
+            CBOR_ERROR(CTAP2_ERR_UV_BLOCKED);
+        }
+        if (mbedtls_mpi_read_binary(&hkey.ctx.mbed_ecdh.Qp.X, kax.data, kax.len) != 0 ||
+            mbedtls_mpi_read_binary(&hkey.ctx.mbed_ecdh.Qp.Y, kay.data, kay.len) != 0) {
+            CBOR_ERROR(CTAP1_ERR_INVALID_PARAMETER);
+        }
+        uint8_t sharedSecret[64];
+        if (ecdh((uint8_t)pinUvAuthProtocol, &hkey.ctx.mbed_ecdh.Qp, sharedSecret) != 0) {
+            mbedtls_platform_zeroize(sharedSecret, sizeof(sharedSecret));
+            CBOR_ERROR(CTAP1_ERR_INVALID_PARAMETER);
+        }
+        int uvret = uv_verify();
+        if (uvret != 0) {
+            mbedtls_platform_zeroize(sharedSecret, sizeof(sharedSecret));
+            CBOR_ERROR(uvret);
+        }
+        resetPinUvAuthToken();
+        beginUsingPinUvAuthToken(true); // the fingerprint touch is also user presence (DD-24)
+        paut.permissions = (uint8_t)permissions;
+        if (rpId.present == true) {
+            mbedtls_sha256((uint8_t *) rpId.data, rpId.len, paut.rp_id_hash, 0);
+            paut.has_rp_id = true;
+        }
+        else {
+            paut.has_rp_id = false;
+        }
+        uint8_t pinUvAuthToken_enc[32 + IV_SIZE], poff = ((uint8_t)pinUvAuthProtocol - 1) * IV_SIZE;
+        encrypt((uint8_t)pinUvAuthProtocol, sharedSecret, paut.data, 32, pinUvAuthToken_enc);
+        mbedtls_platform_zeroize(sharedSecret, sizeof(sharedSecret));
+        CBOR_CHECK(cbor_encoder_create_map(&encoder, &mapEncoder, 1));
+        CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x02));
+        CBOR_CHECK(cbor_encode_byte_string(&mapEncoder, pinUvAuthToken_enc, 32 + poff));
+    }
+    else if (subcommand == 0x7) { //getUVRetries
+        CBOR_CHECK(cbor_encoder_create_map(&encoder, &mapEncoder, 1));
+        CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x05));
+        CBOR_CHECK(cbor_encode_uint(&mapEncoder, uv_retries_get()));
+    }
+#endif
     else if (subcommand == 0x9 || subcommand == 0x5) { //getPinUvAuthTokenUsingPinWithPermissions
         if (kax.present == false || kay.present == false || pinUvAuthProtocol == 0 || alg == 0 ||
             pinHashEnc.present == false) {
@@ -898,6 +966,9 @@ int cbor_client_pin(const uint8_t *data, size_t len) {
 
         pin_data[0] = MAX_PIN_RETRIES;
         new_pin_mismatches = 0;
+#if defined(ENABLE_FP_UV)
+        uv_retries_reset(); // a correct PIN unblocks fingerprint UV (FR-34)
+#endif
 
         file_put_data(ef_pin, CONST_BYTE_ARRAY(pin_data, sizeof(pin_data)));
         mbedtls_platform_zeroize(pin_data, sizeof(pin_data));

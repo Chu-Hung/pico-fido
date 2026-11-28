@@ -529,6 +529,18 @@ void init_fido(void) {
     fido_object_authorization_session_invalidate();
     keydev_unlocked = false;
     scan_all();
+#if defined(ENABLE_FP_UV)
+    /* DD-28: without PIN wrapping the device key is usable from power-up; a key wrapped by an older build stays
+     * locked until the PIN is entered. */
+    if (file_has_data(ef_keydev)) {
+        uint16_t kd_size = file_get_size(ef_keydev);
+        uint8_t kd_fmt = *file_get_data(ef_keydev);
+        keydev_unlocked = !((kd_size == 33 || kd_size == 61) && (kd_fmt == 0x02 || kd_fmt == 0x03));
+    }
+    else {
+        keydev_unlocked = true;
+    }
+#endif
     credential_migrate_rp_secure();
 #ifdef ENABLE_OTP_APP
     init_otp();

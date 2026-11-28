@@ -52,6 +52,7 @@ int fp_gate_wait(uint32_t timeout_seconds) {
     uint32_t saved_led = led_get_mode();
     led_set_mode(MODE_BUTTON);
     cancel_button = false;
+    user_action_pending_set(true);    /* keepalive UPNEEDED while waiting (DD-23) */
 
     int ret = 1;
     int no_match = 0;
@@ -76,6 +77,7 @@ int fp_gate_wait(uint32_t timeout_seconds) {
         }
         break;                    /* timeout, too many non-matches, empty database or sensor error */
     }
+    user_action_pending_set(false);
     led_set_mode(saved_led);
     return ret;
 }

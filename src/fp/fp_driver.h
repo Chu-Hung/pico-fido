@@ -42,6 +42,7 @@ typedef struct {
     uint16_t capacity;           /* DataBaseSize */
     uint8_t  samples_per_enroll; /* EnrollTimes (DD-27) */
     uint8_t  score_level;        /* module default match threshold */
+    uint16_t enrolled;           /* templates stored on the module (PS_ValidTempleteNum) */
 } fp_info_t;
 
 typedef struct {

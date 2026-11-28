@@ -74,6 +74,17 @@ configure_bool_option(
     "Fingerprint gate: \t\t disabled"
 )
 
+option(ENABLE_FP_UV "Enable/disable built-in fingerprint user verification (needs ENABLE_FP_GATE)" ON)
+if(NOT ENABLE_FP_GATE)
+    set(ENABLE_FP_UV OFF)
+endif()
+configure_bool_option(
+    ENABLE_FP_UV
+    ENABLE_FP_UV
+    "Fingerprint UV: \t\t enabled"
+    "Fingerprint UV: \t\t disabled"
+)
+
 if(FORBID_DISABLE_AUV)
     add_compile_definitions(FORBID_DISABLE_AUV=1)
 endif()
@@ -139,6 +150,12 @@ if(ENABLE_FP_GATE)
         ${CMAKE_CURRENT_LIST_DIR}/src/fp/zw111.c
         ${CMAKE_CURRENT_LIST_DIR}/src/fp/fp_hal_esp.c
         ${CMAKE_CURRENT_LIST_DIR}/src/fp/fp_hal_pico.c
+    )
+endif()
+
+if(ENABLE_FP_UV)
+    list(APPEND SOURCES
+        ${CMAKE_CURRENT_LIST_DIR}/src/fido/fp_uv.c
     )
 endif()
 

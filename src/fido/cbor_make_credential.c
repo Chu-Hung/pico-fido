@@ -16,6 +16,9 @@
  */
 
 #include "picokeys.h"
+#if defined(ENABLE_FP_UV)
+#include "fp_uv.h"
+#endif
 #include "cbor_make_credential.h"
 #include "ctap2_cbor.h"
 #include "hid/ctap_hid.h"
@@ -410,9 +413,17 @@ int cbor_make_credential(const uint8_t *data, size_t len) {
         CBOR_ERROR(CTAP2_ERR_UNSUPPORTED_ALGORITHM);
     }
 
+    bool builtin_uv = false;
     if (options.present) {
         if (options.uv == ptrue) { //5.3
+#if defined(ENABLE_FP_UV)
+            if (!uv_builtin_available()) {
+                CBOR_ERROR(CTAP2_ERR_INVALID_OPTION);
+            }
+            builtin_uv = (pinUvAuthParam.present == false);
+#else
             CBOR_ERROR(CTAP2_ERR_INVALID_OPTION);
+#endif
         }
         if (options.rk != NULL) {
             if (get_opts() & FIDO2_OPT_NORK) { //5.4
@@ -468,6 +479,21 @@ int cbor_make_credential(const uint8_t *data, size_t len) {
             }
         }
     }
+
+#if defined(ENABLE_FP_UV)
+    if (builtin_uv) { // built-in fingerprint UV; it also counts as UP when UP is requested (DD-24)
+        int uvret = uv_verify();
+        if (uvret != 0) {
+            CBOR_ERROR(uvret);
+        }
+        flags |= FIDO2_AUT_FLAG_UV;
+        if (options.up != pfalse) {
+            flags |= FIDO2_AUT_FLAG_UP;
+        }
+    }
+#else
+    (void)builtin_uv;
+#endif
 
     for (size_t e = 0; e < excludeList_len; e++) { //12.1
         if (excludeList[e].type.present == false || excludeList[e].id.present == false) {
@@ -543,6 +569,12 @@ int cbor_make_credential(const uint8_t *data, size_t len) {
 #endif
             }
         }
+#if defined(ENABLE_FP_GATE)
+        else if (!(flags & FIDO2_AUT_FLAG_UP) && check_user_presence() == false) {
+            /* without a token upstream sets UP without asking; the gate requires a real touch */
+            CBOR_ERROR(CTAP2_ERR_OPERATION_DENIED);
+        }
+#endif
         flags |= FIDO2_AUT_FLAG_UP;
         clearUserPresentFlag();
         clearUserVerifiedFlag();

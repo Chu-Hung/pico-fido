@@ -23,6 +23,9 @@
 #include "files.h"
 #include "apdu.h"
 #include "version.h"
+#if defined(ENABLE_FP_UV)
+#include "fp_uv.h"
+#endif
 #include "crypto_utils.h"
 #include "random.h"
 #include "mbedtls/hkdf.h"
@@ -89,6 +92,10 @@ int cbor_get_info(void) {
     if (file_get_size(ef_pin_policy) > 2) {
         lfields += 1;
     }
+#if defined(ENABLE_FP_UV)
+    lfields += 2; /* 0x11 preferredPlatformUvAttempts, 0x12 uvModality */
+    bool uv_available = uv_builtin_available();
+#endif
     CBOR_CHECK(cbor_encoder_create_map(&encoder, &mapEncoder, lfields));
 
     CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x01));
@@ -122,7 +129,11 @@ int cbor_get_info(void) {
     CBOR_CHECK(cbor_encode_byte_string(&mapEncoder, aaguid, sizeof(aaguid)));
 
     CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x04));
-    CBOR_CHECK(cbor_encoder_create_map(&mapEncoder, &arrayEncoder, enterprise_profile ? 11 : 10));
+    uint8_t nopts = enterprise_profile ? 11 : 10;
+#if defined(ENABLE_FP_UV)
+    nopts++; /* "uv" */
+#endif
+    CBOR_CHECK(cbor_encoder_create_map(&mapEncoder, &arrayEncoder, nopts));
     if (enterprise_profile) {
         CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "ep"));
         CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, true));
@@ -145,6 +156,11 @@ int cbor_get_info(void) {
     CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, true));
     CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "setMinPINLength"));
     CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, true));
+#if defined(ENABLE_FP_UV)
+    /* built-in fingerprint UV: present = supported, true = configured (sensor ok and a finger enrolled) */
+    CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "uv"));
+    CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, uv_available));
+#endif
     CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "makeCredUvNotRqd"));
     CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, get_opts() & FIDO2_OPT_AUV ? false : get_opts() & FIDO2_OPT_MCUV_NOTRQD));
     CBOR_CHECK(cbor_encoder_close_container(&mapEncoder, &arrayEncoder));
@@ -227,6 +243,12 @@ int cbor_get_info(void) {
 
     CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x10));
     CBOR_CHECK(cbor_encode_uint(&mapEncoder, MAX_RPIDS_MINPIN_LENGTH)); // maxRPIDsForSetMinPINLength
+#if defined(ENABLE_FP_UV)
+    CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x11));
+    CBOR_CHECK(cbor_encode_uint(&mapEncoder, 1)); // preferredPlatformUvAttempts: the device already retries 3x
+    CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x12));
+    CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x00000002)); // uvModality: USER_VERIFY_FINGERPRINT_INTERNAL
+#endif
 #ifndef ENABLE_EMULATION
     if (phy_data.vid != 0x1050) {
 #endif
