@@ -26,6 +26,7 @@
 
 #define ZW_HANDSHAKE        0x35
 #define ZW_READ_SYS_PARA    0x0F
+#define ZW_VALID_TEMPL_NUM  0x1D
 #define ZW_AUTO_IDENTIFY    0x32
 #define ZW_CANCEL           0x30
 #define ZW_SLEEP            0x33
@@ -196,6 +197,13 @@ fp_status_t fp_init(fp_info_t *out) {
             zw_info.score_level = p[7];
         }
         else {
+            st = FP_ERR_COMM;
+        }
+        uint8_t n[2];
+        if (st == FP_OK && zw_cmd(ZW_VALID_TEMPL_NUM, NULL, 0, n, sizeof(n), 500) == ZW_OK) {
+            zw_info.enrolled = (uint16_t)((n[0] << 8) | n[1]);
+        }
+        else if (st == FP_OK) {
             st = FP_ERR_COMM;
         }
     }

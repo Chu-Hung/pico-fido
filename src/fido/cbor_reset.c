@@ -28,6 +28,9 @@
 #endif
 #include "fs/phy.h"
 #include "files.h"
+#if defined(ENABLE_FP_UV)
+#include "fp_uv.h"
+#endif
 
 extern bool needs_power_cycle;
 
@@ -130,6 +133,9 @@ int cbor_reset(void) {
         return CTAP2_ERR_PROCESSING;
     }
     needs_power_cycle = false;
+#if defined(ENABLE_FP_UV)
+    uv_retries_reset();
+#endif
     init_fido();
 #ifdef DEFAULT_MCUV_NOT_REQUIRED
     set_opts(get_opts() | FIDO2_OPT_MCUV_NOTRQD);

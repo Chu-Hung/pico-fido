@@ -16,6 +16,9 @@
  */
 
 #include "picokeys.h"
+#if defined(ENABLE_FP_UV)
+#include "fp_uv.h"
+#endif
 #include "cbor.h"
 #include "ctap.h"
 #if defined(PICO_PLATFORM)
@@ -303,9 +306,17 @@ int cbor_get_assertion(const uint8_t *data, size_t len, bool next) {
                 }
             }
         }
+        bool builtin_uv = false;
         if (options.present) {
             if (options.uv == ptrue) { //4.3
+#if defined(ENABLE_FP_UV)
+                if (!uv_builtin_available()) {
+                    CBOR_ERROR(CTAP2_ERR_INVALID_OPTION);
+                }
+                builtin_uv = (pinUvAuthParam.present == false);
+#else
                 CBOR_ERROR(CTAP2_ERR_INVALID_OPTION);
+#endif
             }
             if (options.uv == NULL || pinUvAuthParam.present == true) {
                 uv = false;
@@ -350,6 +361,20 @@ int cbor_get_assertion(const uint8_t *data, size_t len, bool next) {
             flags |= FIDO2_AUT_FLAG_UV;
             // Check pinUvAuthToken permissions. See 6.2.2.4
         }
+#if defined(ENABLE_FP_UV)
+        if (builtin_uv) { // built-in fingerprint UV; it also counts as UP when UP is requested (DD-24)
+            int uvret = uv_verify();
+            if (uvret != 0) {
+                CBOR_ERROR(uvret);
+            }
+            flags |= FIDO2_AUT_FLAG_UV;
+            if (options.up != pfalse) {
+                flags |= FIDO2_AUT_FLAG_UP;
+            }
+        }
+#else
+        (void)builtin_uv;
+#endif
         if (extensions.present == true && extensions.hmac_secret == ptrue) {
             if (kax.present == false || kay.present == false || crv == 0 || alg == 0 ||
                 salt_enc.present == false || salt_auth.present == false) {
