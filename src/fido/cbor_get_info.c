@@ -131,7 +131,7 @@ int cbor_get_info(void) {
     CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x04));
     uint8_t nopts = enterprise_profile ? 11 : 10;
 #if defined(ENABLE_FP_UV)
-    nopts++; /* "uv" */
+    nopts += 3; /* "uv", "bioEnroll", "uvBioEnroll" */
 #endif
     CBOR_CHECK(cbor_encoder_create_map(&mapEncoder, &arrayEncoder, nopts));
     if (enterprise_profile) {
@@ -160,6 +160,12 @@ int cbor_get_info(void) {
     /* built-in fingerprint UV: present = supported, true = configured (sensor ok and a finger enrolled) */
     CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "uv"));
     CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, uv_available));
+    /* bioEnroll: present = supported, true = at least one finger enrolled */
+    CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "bioEnroll"));
+    CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, uv_available));
+    /* the be permission can be obtained with getPinUvAuthTokenUsingUvWithPermissions */
+    CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "uvBioEnroll"));
+    CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, true));
 #endif
     CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "makeCredUvNotRqd"));
     CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, get_opts() & FIDO2_OPT_AUV ? false : get_opts() & FIDO2_OPT_MCUV_NOTRQD));

@@ -26,8 +26,12 @@
 bool    uv_builtin_available(void);
 /* Built-in UV is supported by this build (getInfo "uv" key present). */
 bool    uv_builtin_supported(void);
+/* Sensor answers (probed at most every 30 s while it does not). */
+bool    uv_sensor_ready(void);
+/* Number of templates on the sensor changed (bio enrollment / removal). */
+void    uv_enrolled_update(uint16_t count);
 uint8_t uv_retries_get(void);
-/* Called after a successful PIN entry or an authenticator reset. */
+/* Called after a successful PIN entry or an authenticator reset. Persisted (FR-34). */
 void    uv_retries_reset(void);
 /* Fingerprint verification for one request: up to 3 tries. Returns 0 or a CTAP2 error code
  * (UV_INVALID, UV_BLOCKED, USER_ACTION_TIMEOUT, KEEPALIVE_CANCEL, NOT_ALLOWED, PROCESSING). */

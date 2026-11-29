@@ -42,6 +42,9 @@ int cbor_parse(uint8_t cmd, const uint8_t *data, size_t len) {
     pin_uv_auth_token_tick();
     cbor_cred_mgmt_tick();
     cbor_large_blobs_tick();
+#if defined(ENABLE_FP_UV)
+    cbor_bio_enroll_tick();
+#endif
     if (len == 0 && cmd == CTAPHID_CBOR) {
         return CTAP1_ERR_INVALID_LEN;
     }
@@ -74,6 +77,11 @@ int cbor_parse(uint8_t cmd, const uint8_t *data, size_t len) {
             else if (data[0] == CTAP_SELECTION) {
                 return cbor_selection();
             }
+#if defined(ENABLE_FP_UV)
+            else if (data[0] == CTAP_BIO_ENROLLMENT || data[0] == 0x40) {
+                return cbor_bio_enroll(data + 1, len - 1);
+            }
+#endif
             else if (data[0] == CTAP_CREDENTIAL_MGMT || data[0] == 0x41) {
                 return cbor_cred_mgmt(data + 1, len - 1);
             }
@@ -104,7 +112,21 @@ void *cbor_thread(void *arg) {
     card_init_core1();
     while (1) {
         uint32_t m;
+#if defined(ENABLE_FP_UV)
+        /* While a bio enrollment is open the sensor stays powered: wake up periodically to cancel it once it is
+         * abandoned (DD-25, FR-38). */
+        while (cbor_bio_enroll_open()) {
+            if (queue_try_remove(&usb_to_card_q, &m)) {
+                goto have_msg;
+            }
+            cbor_bio_enroll_tick();
+            sleep_ms(100);
+        }
+#endif
         queue_remove_blocking(&usb_to_card_q, &m);
+#if defined(ENABLE_FP_UV)
+have_msg:
+#endif
         uint32_t flag = m + 1;
         queue_add_blocking(&card_to_usb_q, &flag);
 

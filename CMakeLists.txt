@@ -156,6 +156,8 @@ endif()
 if(ENABLE_FP_UV)
     list(APPEND SOURCES
         ${CMAKE_CURRENT_LIST_DIR}/src/fido/fp_uv.c
+        ${CMAKE_CURRENT_LIST_DIR}/src/fido/bio_store.c
+        ${CMAKE_CURRENT_LIST_DIR}/src/fido/cbor_bio_enroll.c
     )
 endif()
 
