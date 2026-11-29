@@ -38,6 +38,11 @@ extern int cbor_config(const uint8_t *data, size_t len);
 extern int cbor_large_blobs(const uint8_t *data, size_t len);
 extern void cbor_large_blobs_tick(void);
 extern int cbor_vendor(const uint8_t *data, size_t len);
+#if defined(ENABLE_FP_UV)
+extern int cbor_bio_enroll(const uint8_t *data, size_t len);
+extern void cbor_bio_enroll_tick(void);
+extern bool cbor_bio_enroll_open(void);
+#endif
 extern void reset_gna_state(void);
 extern int cbor_process(uint8_t, const uint8_t *data, size_t len);
 extern const uint8_t aaguid[16];

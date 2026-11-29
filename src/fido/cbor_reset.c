@@ -30,6 +30,7 @@
 #include "files.h"
 #if defined(ENABLE_FP_UV)
 #include "fp_uv.h"
+#include "../fp/fp_driver.h"
 #endif
 
 extern bool needs_power_cycle;
@@ -54,6 +55,8 @@ static bool fido_reset_should_clear(uint16_t fid) {
         case EF_OPTS:
         case EF_LARGEBLOB:
         case EF_PIN_ADMIN:
+        case EF_BIO_NAMES:
+        case EF_BIO_STATE:
             return true;
         default:
             break;
@@ -134,6 +137,13 @@ int cbor_reset(void) {
     }
     needs_power_cycle = false;
 #if defined(ENABLE_FP_UV)
+    /* authenticatorReset also removes all bio enrollments; the names went with EF_BIO_NAMES above */
+    if (fp_delete_all() == FP_OK) {
+        uv_enrolled_update(0);
+    }
+    else {
+        printf("reset: could not empty the fingerprint database\n");
+    }
     uv_retries_reset();
 #endif
     init_fido();

@@ -30,12 +30,21 @@
 #define ZW_AUTO_IDENTIFY    0x32
 #define ZW_CANCEL           0x30
 #define ZW_SLEEP            0x33
+#define ZW_READ_INDEX_TABLE 0x1F
+#define ZW_GET_ENROLL_IMAGE 0x29
+#define ZW_GEN_CHAR         0x02
+#define ZW_SEARCH           0x04
+#define ZW_REG_MODEL        0x05
+#define ZW_STORE_CHAR       0x06
+#define ZW_DELETE_CHAR      0x0C
+#define ZW_EMPTY            0x0D
 
 static const uint8_t zw_allowlist[] = {
     0x35, 0x0F, 0x16, 0x1D, 0x1F, 0x29, 0x02, 0x04, 0x05, 0x06, 0x32, 0x30, 0x0C, 0x0D, 0x33, 0x3C, 0x34, 0x36,
 };
 
 #define ZW_OK          0x00
+#define ZW_NO_FINGER   0x02
 #define ZW_NO_MATCH    0x09
 #define ZW_NOT_MATCH   0x08
 #define ZW_TIMEOUT     0x26
@@ -50,6 +59,16 @@ typedef enum { ST_OFF = 0, ST_AWAKE, ST_ASLEEP } zw_state_t;
 
 static zw_state_t zw_state = ST_OFF;
 static fp_info_t zw_info = { 0 };
+
+/* Open manual enrollment (DD-16). Sample k goes into CharBuffer k; PS_RegModel merges buffers 1..EnrollTimes. */
+static struct {
+    bool     active;
+    bool     need_lift;    /* a sample is only taken after the finger has left the sensor (DD-26) */
+    uint16_t template_id;
+    uint8_t  samples;
+    uint8_t  good;
+    uint32_t last_call;
+} en = { 0 };
 
 static bool zw_allowed(uint8_t cmd) {
     for (size_t i = 0; i < sizeof(zw_allowlist); i++) {
@@ -186,6 +205,7 @@ bool fp_touch_active(void) {
 }
 
 fp_status_t fp_init(fp_info_t *out) {
+    en.active = false;          /* zw_off() below drops the module's buffers */
     fp_status_t st = zw_wake();
     if (st == FP_OK) {
         uint8_t p[16];
@@ -235,6 +255,7 @@ static void zw_abort(void) {
 }
 
 fp_status_t fp_identify(uint32_t timeout_ms, fp_wait_hook_t hook, void *ctx, fp_match_t *out) {
+    en.active = false;          /* identification powers the module off at the end */
     fp_status_t st = zw_wake();
     if (st != FP_OK) {
         zw_off();
@@ -295,6 +316,198 @@ fp_status_t fp_identify(uint32_t timeout_ms, fp_wait_hook_t hook, void *ctx, fp_
     }
 done:
     zw_off();
+    return st;
+}
+
+const fp_info_t *fp_info(void) {
+    return &zw_info;
+}
+
+/* ---- manual enrollment ------------------------------------------------------------------------------------ */
+
+static void enroll_end(void) {
+    en.active = false;
+    zw_off();
+}
+
+bool fp_enroll_active(void) {
+    return en.active;
+}
+
+uint16_t fp_enroll_template(void) {
+    return en.template_id;
+}
+
+uint32_t fp_enroll_idle_ms(void) {
+    return en.active ? fp_hal_millis() - en.last_call : 0;
+}
+
+void fp_enroll_cancel(void) {
+    if (en.active) {
+        enroll_end();
+    }
+}
+
+/* Wait for one sample and process it. Called with the module awake and en.active set. */
+static fp_status_t enroll_capture(uint32_t timeout_ms, fp_wait_hook_t hook, void *ctx, fp_enroll_progress_t *out) {
+    uint32_t t0 = fp_hal_millis();
+    int comm_errors = 0;
+    out->remaining = (uint8_t)(en.samples - en.good);
+    out->last_status = FP_SAMPLE_NO_ACTIVITY;
+    for (;;) {
+        if (hook && !hook(ctx)) {
+            enroll_end();
+            return FP_CANCELLED;
+        }
+        if (fp_hal_millis() - t0 >= timeout_ms) {
+            return FP_OK;                        /* NO_ACTIVITY, enrollment stays open */
+        }
+        int code = zw_cmd(ZW_GET_ENROLL_IMAGE, NULL, 0, NULL, 0, 1000);
+        if (code < 0) {
+            if (++comm_errors > 3) {
+                enroll_end();
+                return FP_ERR_COMM;
+            }
+            fp_hal_delay_ms(50);
+            continue;
+        }
+        comm_errors = 0;
+        if (code == ZW_NO_FINGER) {
+            en.need_lift = false;
+        }
+        if (code != ZW_OK || en.need_lift) {
+            fp_hal_delay_ms(100);
+            continue;
+        }
+        en.need_lift = true;                     /* this press is used up, whatever the result */
+        uint8_t buf_id = (uint8_t)(en.good + 1);
+        code = zw_cmd(ZW_GEN_CHAR, &buf_id, 1, NULL, 0, 2000);
+        if (code < 0) {
+            enroll_end();
+            return FP_ERR_COMM;
+        }
+        if (code != ZW_OK) {
+            out->last_status = FP_SAMPLE_POOR_QUALITY;   /* same buffer next time */
+            return FP_OK;
+        }
+        if (en.good == 0) {
+            /* reject a finger that is already enrolled */
+            uint16_t cap = zw_info.capacity ? zw_info.capacity : 100;
+            const uint8_t sp[5] = { 1, 0, 0, (uint8_t)(cap >> 8), (uint8_t)cap };
+            code = zw_cmd(ZW_SEARCH, sp, sizeof(sp), NULL, 0, 3000);
+            if (code == ZW_OK) {
+                out->last_status = FP_SAMPLE_EXISTS;
+                enroll_end();
+                return FP_OK;
+            }
+        }
+        en.good++;
+        out->last_status = FP_SAMPLE_GOOD;
+        out->remaining = (uint8_t)(en.samples - en.good);
+        if (out->remaining > 0) {
+            return FP_OK;
+        }
+        code = zw_cmd(ZW_REG_MODEL, NULL, 0, NULL, 0, 3000);
+        if (code != ZW_OK) {
+            out->last_status = FP_SAMPLE_MERGE_FAILURE;
+            enroll_end();
+            return code < 0 ? FP_ERR_COMM : FP_OK;
+        }
+        const uint8_t sc[3] = { 1, (uint8_t)(en.template_id >> 8), (uint8_t)en.template_id };
+        code = zw_cmd(ZW_STORE_CHAR, sc, sizeof(sc), NULL, 0, 3000);
+        enroll_end();
+        if (code != ZW_OK) {
+            return code < 0 ? FP_ERR_COMM : FP_ERR_SENSOR;
+        }
+        zw_info.enrolled++;
+        return FP_OK;
+    }
+}
+
+fp_status_t fp_enroll_begin(uint16_t template_id, uint32_t timeout_ms, fp_wait_hook_t hook, void *ctx,
+                            fp_enroll_progress_t *out) {
+    fp_enroll_cancel();
+    if (zw_info.samples_per_enroll == 0 || template_id >= zw_info.capacity) {
+        return FP_ERR_SENSOR;                    /* fp_init has not read the parameters */
+    }
+    fp_status_t st = zw_wake();
+    if (st != FP_OK) {
+        zw_off();
+        return st;
+    }
+    en.active = true;
+    en.need_lift = false;
+    en.template_id = template_id;
+    en.samples = zw_info.samples_per_enroll;
+    en.good = 0;
+    st = enroll_capture(timeout_ms, hook, ctx, out);
+    en.last_call = fp_hal_millis();
+    return st;
+}
+
+fp_status_t fp_enroll_next(uint32_t timeout_ms, fp_wait_hook_t hook, void *ctx, fp_enroll_progress_t *out) {
+    if (!en.active) {
+        return FP_NOT_FOUND;
+    }
+    fp_status_t st = enroll_capture(timeout_ms, hook, ctx, out);
+    en.last_call = fp_hal_millis();
+    return st;
+}
+
+/* ---- template database ------------------------------------------------------------------------------------ */
+
+/* Run one command with the module awake; keeps it powered if an enrollment is open. */
+static int zw_oneshot(uint8_t cmd, const uint8_t *params, size_t n, uint8_t *resp, size_t cap, uint32_t timeout_ms) {
+    bool keep = (zw_state == ST_AWAKE);
+    if (zw_wake() != FP_OK) {
+        if (!keep) {
+            zw_off();
+        }
+        return ZW_ERR_IO;
+    }
+    int code = zw_cmd(cmd, params, n, resp, cap, timeout_ms);
+    if (!keep) {
+        zw_off();
+    }
+    return code;
+}
+
+static fp_status_t db_status(int code) {
+    if (code < 0) {
+        return FP_ERR_COMM;
+    }
+    return code == ZW_OK ? FP_OK : FP_ERR_SENSOR;
+}
+
+fp_status_t fp_delete(uint16_t template_id) {
+    const uint8_t p[4] = { (uint8_t)(template_id >> 8), (uint8_t)template_id, 0, 1 };
+    fp_status_t st = db_status(zw_oneshot(ZW_DELETE_CHAR, p, sizeof(p), NULL, 0, 3000));
+    if (st == FP_OK && zw_info.enrolled > 0) {
+        zw_info.enrolled--;
+    }
+    return st;
+}
+
+fp_status_t fp_delete_all(void) {
+    fp_enroll_cancel();
+    fp_status_t st = db_status(zw_oneshot(ZW_EMPTY, NULL, 0, NULL, 0, 5000));
+    if (st == FP_OK) {
+        zw_info.enrolled = 0;
+    }
+    return st;
+}
+
+fp_status_t fp_list(uint8_t bitmap[FP_INDEX_BYTES]) {
+    const uint8_t page = 0;
+    memset(bitmap, 0, FP_INDEX_BYTES);
+    fp_status_t st = db_status(zw_oneshot(ZW_READ_INDEX_TABLE, &page, 1, bitmap, FP_INDEX_BYTES, 1000));
+    if (st == FP_OK) {
+        uint16_t n = 0;
+        for (int i = 0; i < FP_INDEX_BYTES * 8; i++) {
+            n += (bitmap[i / 8] >> (i % 8)) & 1;
+        }
+        zw_info.enrolled = n;
+    }
     return st;
 }
 

@@ -36,6 +36,8 @@
 #define EF_PIN_COMPLEXITY_POLICY 0x1102
 #define EF_DEV_STATE    0x1103
 #define EF_DEV_CONF     0x1122
+#define EF_BIO_NAMES    0x1110 // Fingerprint friendly names (fork, FR-36)
+#define EF_BIO_STATE    0x1111 // Fingerprint state: uvRetries (fork, FR-34)
 #define EF_CRED         0xCF00 // Creds at 0xCF00 - 0xCFFF
 #define EF_RP           0xD000 // RPs at 0xD000 - 0xD0FF
 #define EF_LARGEBLOB    0x1101 // Large Blob Array
