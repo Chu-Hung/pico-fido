@@ -69,6 +69,11 @@ static int fp_to_ctap(fp_status_t st) {
         case FP_TIMEOUT:   return CTAP2_ERR_USER_ACTION_TIMEOUT;
         case FP_DB_FULL:   return CTAP2_ERR_FP_DATABASE_FULL;
         case FP_NOT_FOUND: return CTAP2_ERR_INVALID_OPTION;
+        case FP_NO_MATCH:
+        case FP_NO_FINGER:
+        case FP_BAD_SAMPLE:
+        case FP_ERR_COMM:
+        case FP_ERR_SENSOR:
         default:           return CTAP1_ERR_OTHER;
     }
 }

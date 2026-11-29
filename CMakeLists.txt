@@ -343,6 +343,10 @@ if(NOT ESP_PLATFORM)
                 tinyusb_device
                 tinyusb_board
         )
+        if(ENABLE_FP_GATE)
+            # UART0 (GP0/GP1) is the ZW111 link (hardware/wiring/wiring.md in the parent repo): no stdio on it
+            pico_enable_stdio_uart(pico_fido 0)
+        endif()
         pico_add_extra_outputs(${CMAKE_PROJECT_NAME})
     endif()
 endif()
