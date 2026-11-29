@@ -17,7 +17,8 @@
 /* RP2350-Zero target backend (hardware/wiring/wiring.md): UART0 TX GP0 / RX GP1, TOUCH_OUT GP2, FP_PWR_EN GP3.
  * Not built or tested yet: the RP2350 build comes after the ESP32-S3 bring-up (DD-14). */
 
-#if defined(PICO_PLATFORM) && !defined(ESP_PLATFORM) && !defined(ENABLE_EMULATION)
+/* PICO_PLATFORM is only defined by picokeys.h; the SDK puts PICO_RP2040 / PICO_RP2350 on the command line. */
+#if (defined(PICO_RP2040) || defined(PICO_RP2350)) && !defined(ESP_PLATFORM) && !defined(ENABLE_EMULATION)
 
 #include "fp_hal.h"
 #include "hardware/gpio.h"
